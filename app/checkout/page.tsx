@@ -9,6 +9,12 @@ import PaymentSuccess from '@/components/PaymentSuccess'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
+const STORAGE_KEY = 'payflex-connections'
+
+interface StoredConnection {
+  active?: boolean
+}
+
 interface PaymentMethod {
   id: string
   name: string
@@ -44,14 +50,14 @@ export default function CheckoutPage() {
       name: 'Credit Card',
       icon: PaymentIcons.stripe,
       description: 'Pay with Visa, Mastercard, or American Express',
-      enabled: true
+      enabled: false
     },
     {
       id: 'paypal',
       name: 'PayPal',
       icon: PaymentIcons.paypal,
       description: 'Pay with your PayPal account',
-      enabled: true
+      enabled: false
     },
     {
       id: 'crypto',
@@ -61,6 +67,27 @@ export default function CheckoutPage() {
       enabled: false
     }
   ])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const stored = window.localStorage.getItem(STORAGE_KEY)
+    if (!stored) return
+    const parsed = JSON.parse(stored) as Record<string, StoredConnection>
+    setPaymentMethods(prev =>
+      prev.map(method => ({
+        ...method,
+        enabled: Boolean(parsed[method.id]?.active)
+      }))
+    )
+  }, [])
+
+  useEffect(() => {
+    if (selectedMethod && paymentMethods.some(method => method.id === selectedMethod && method.enabled)) {
+      return
+    }
+    const firstEnabled = paymentMethods.find(method => method.enabled)
+    setSelectedMethod(firstEnabled ? firstEnabled.id : null)
+  }, [paymentMethods, selectedMethod])
 
   const handlePayment = async () => {
     if (!selectedMethod) {

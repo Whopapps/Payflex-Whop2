@@ -1,102 +1,164 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import Link from 'next/link'
 import { ArrowLeft, Settings, CreditCard } from 'lucide-react'
 import ConnectButton from '@/components/ConnectButton'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
-interface PaymentMethod {
+const STORAGE_KEY = 'payflex-connections'
+
+type PaymentField = {
+  id: string
+  label: string
+  placeholder: string
+  type?: string
+  helperText?: string
+  optional?: boolean
+}
+
+type PaymentMethod = {
   id: string
   name: string
   description: string
-  connected: boolean
-  onConnect: () => Promise<void>
-  onDisconnect: () => void
+  fields: PaymentField[]
 }
 
-export default function DashboardPage() {
-  const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([
-    {
-      id: 'stripe',
-      name: 'Stripe',
-      description: 'Accept credit cards, debit cards, and digital wallets worldwide',
-      connected: false,
-      onConnect: async () => {
-        // Simulate API call
-        await new Promise(resolve => setTimeout(resolve, 2000))
-        setPaymentMethods(prev => 
-          prev.map(method => 
-            method.id === 'stripe' 
-              ? { ...method, connected: true }
-              : method
-          )
-        )
-      },
-      onDisconnect: () => {
-        setPaymentMethods(prev => 
-          prev.map(method => 
-            method.id === 'stripe' 
-              ? { ...method, connected: false }
-              : method
-          )
-        )
-      }
-    },
-    {
-      id: 'paypal',
-      name: 'PayPal',
-      description: 'Accept PayPal payments and PayPal Credit',
-      connected: false,
-      onConnect: async () => {
-        await new Promise(resolve => setTimeout(resolve, 2000))
-        setPaymentMethods(prev => 
-          prev.map(method => 
-            method.id === 'paypal' 
-              ? { ...method, connected: true }
-              : method
-          )
-        )
-      },
-      onDisconnect: () => {
-        setPaymentMethods(prev => 
-          prev.map(method => 
-            method.id === 'paypal' 
-              ? { ...method, connected: false }
-              : method
-          )
-        )
-      }
-    },
-    {
-      id: 'crypto',
-      name: 'Crypto Payments',
-      description: 'Accept Bitcoin, Ethereum, and other cryptocurrencies',
-      connected: false,
-      onConnect: async () => {
-        await new Promise(resolve => setTimeout(resolve, 2000))
-        setPaymentMethods(prev => 
-          prev.map(method => 
-            method.id === 'crypto' 
-              ? { ...method, connected: true }
-              : method
-          )
-        )
-      },
-      onDisconnect: () => {
-        setPaymentMethods(prev => 
-          prev.map(method => 
-            method.id === 'crypto' 
-              ? { ...method, connected: false }
-              : method
-          )
-        )
-      }
-    }
-  ])
+type ConnectionState = {
+  connected: boolean
+  active: boolean
+  credentials: Record<string, string>
+  lastUpdated?: string
+}
 
-  const connectedCount = paymentMethods.filter(method => method.connected).length
+const PAYMENT_METHODS: PaymentMethod[] = [
+  {
+    id: 'stripe',
+    name: 'Stripe',
+    description:
+      'Accept credit cards, debit cards, and digital wallets worldwide.',
+    fields: [
+      {
+        id: 'publishableKey',
+        label: 'Publishable Key',
+        placeholder: 'pk_live_...',
+      },
+      {
+        id: 'secretKey',
+        label: 'Secret Key',
+        placeholder: 'sk_live_...',
+      },
+      {
+        id: 'webhookSecret',
+        label: 'Webhook Secret',
+        placeholder: 'whsec_...',
+        optional: true,
+        helperText: 'Optional but recommended for webhook verification.',
+      },
+    ],
+  },
+  {
+    id: 'paypal',
+    name: 'PayPal',
+    description: 'Accept PayPal payments and PayPal Credit.',
+    fields: [
+      {
+        id: 'clientId',
+        label: 'Client ID',
+        placeholder: 'APP-80W284485P519543T',
+      },
+      {
+        id: 'clientSecret',
+        label: 'Client Secret',
+        placeholder: 'EJz...xyz',
+      },
+    ],
+  },
+  {
+    id: 'crypto',
+    name: 'Crypto Payments',
+    description: 'Accept Bitcoin, Ethereum, and other cryptocurrencies.',
+    fields: [
+      {
+        id: 'walletAddress',
+        label: 'Primary Wallet Address',
+        placeholder: '0xabc123...',
+      },
+      {
+        id: 'network',
+        label: 'Preferred Network',
+        placeholder: 'Ethereum, Solana, Polygon...',
+        optional: true,
+      },
+    ],
+  },
+]
+
+export default function DashboardPage() {
+  const [connections, setConnections] = useState<Record<string, ConnectionState>>(
+    {}
+  )
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const stored = window.localStorage.getItem(STORAGE_KEY)
+    if (stored) {
+      setConnections(JSON.parse(stored))
+    }
+  }, [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(connections))
+  }, [connections])
+
+  const connectedCount = useMemo(
+    () =>
+      PAYMENT_METHODS.filter((method) => connections[method.id]?.active).length,
+    [connections]
+  )
+
+  const handleSaveCredentials = useCallback(
+    (methodId: string, credentials: Record<string, string>) => {
+      setConnections((prev) => ({
+        ...prev,
+        [methodId]: {
+          connected: true,
+          active: true,
+          credentials,
+          lastUpdated: new Date().toISOString(),
+        },
+      }))
+    },
+    []
+  )
+
+  const handleDisconnect = useCallback((methodId: string) => {
+    setConnections((prev) => ({
+      ...prev,
+      [methodId]: {
+        connected: false,
+        active: false,
+        credentials: {},
+        lastUpdated: new Date().toISOString(),
+      },
+    }))
+  }, [])
+
+  const handleToggleActive = useCallback((methodId: string, active: boolean) => {
+    setConnections((prev) => {
+      const previous = prev[methodId]
+      if (!previous) return prev
+      return {
+        ...prev,
+        [methodId]: {
+          ...previous,
+          active,
+        },
+      }
+    })
+  }, [])
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -117,7 +179,7 @@ export default function DashboardPage() {
             </div>
             <div className="flex items-center space-x-4">
               <div className="text-sm text-gray-600">
-                {connectedCount} of {paymentMethods.length} payment methods connected
+                {connectedCount} of {PAYMENT_METHODS.length} payment methods active
               </div>
               <Link
                 href="/checkout"
@@ -159,7 +221,7 @@ export default function DashboardPage() {
                 </div>
                 <div className="ml-4">
                   <p className="text-sm font-medium text-gray-600">Total Methods</p>
-                  <p className="text-2xl font-bold text-gray-900">{paymentMethods.length}</p>
+                  <p className="text-2xl font-bold text-gray-900">{PAYMENT_METHODS.length}</p>
                 </div>
               </div>
             </CardContent>
@@ -196,14 +258,20 @@ export default function DashboardPage() {
           </div>
 
           <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {paymentMethods.map((method, index) => (
+            {PAYMENT_METHODS.map((method, index) => (
               <motion.div
                 key={method.id}
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.1 + index * 0.1 }}
               >
-                <ConnectButton method={method} />
+                <ConnectButton
+                  method={method}
+                  connection={connections[method.id]}
+                  onSave={(credentials) => handleSaveCredentials(method.id, credentials)}
+                  onDisconnect={() => handleDisconnect(method.id)}
+                  onToggleActive={(active) => handleToggleActive(method.id, active)}
+                />
               </motion.div>
             ))}
           </div>
